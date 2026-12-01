@@ -145,13 +145,21 @@ class TestFazerPerguntaRota(unittest.TestCase):
     usando unittest com mocks nas dependências externas.
     """
 
-    def _mock_documento(self, id=1, nome="teste.pdf", paginas=5, texto="Texto do documento de teste.", resposta_ia="Análise."):
+    def _mock_usuario(self, id=1, nome="Usuário Teste", email="teste@hemada.local"):
+        usuario = MagicMock()
+        usuario.id = id
+        usuario.nome = nome
+        usuario.email = email
+        return usuario
+
+    def _mock_documento(self, id=1, nome="teste.pdf", paginas=5, texto="Texto do documento de teste.", resposta_ia="Análise.", usuario_id=1):
         doc = MagicMock()
         doc.id = id
         doc.nome_arquivo = nome
         doc.total_paginas = paginas
         doc.texto_extraido = texto
         doc.resposta_ia = resposta_ia
+        doc.usuario_id = usuario_id
         return doc
 
     def test_14_documento_nao_encontrado_retorna_404(self):
@@ -166,7 +174,7 @@ class TestFazerPerguntaRota(unittest.TestCase):
             mock_sessao.return_value.query.return_value.filter.return_value.first.return_value = None
 
             with self.assertRaises(HTTPException) as ctx:
-                fazer_pergunta(dados)
+                fazer_pergunta(dados, usuario_atual=self._mock_usuario())
 
             self.assertEqual(ctx.exception.status_code, 404)
             self.assertIn("99999", ctx.exception.detail)
@@ -180,7 +188,7 @@ class TestFazerPerguntaRota(unittest.TestCase):
 
         with patch("app.route.chat.os.getenv", return_value=None):
             with self.assertRaises(HTTPException) as ctx:
-                fazer_pergunta(dados)
+                fazer_pergunta(dados, usuario_atual=self._mock_usuario())
 
             self.assertEqual(ctx.exception.status_code, 500)
 
@@ -197,7 +205,7 @@ class TestFazerPerguntaRota(unittest.TestCase):
             mock_sessao.return_value.query.return_value.filter.return_value.first.return_value = doc
 
             with self.assertRaises(HTTPException) as ctx:
-                fazer_pergunta(dados)
+                fazer_pergunta(dados, usuario_atual=self._mock_usuario())
 
             self.assertEqual(ctx.exception.status_code, 422)
 
@@ -216,7 +224,7 @@ class TestFazerPerguntaRota(unittest.TestCase):
             mock_sessao.return_value.query.return_value.filter.return_value.first.return_value = doc
 
             with self.assertRaises(HTTPException) as ctx:
-                fazer_pergunta(dados)
+                fazer_pergunta(dados, usuario_atual=self._mock_usuario())
 
             self.assertEqual(ctx.exception.status_code, 504)
             self.assertIn("tempo limite", ctx.exception.detail.lower())
@@ -236,7 +244,7 @@ class TestFazerPerguntaRota(unittest.TestCase):
             mock_sessao.return_value.query.return_value.filter.return_value.first.return_value = doc
 
             with self.assertRaises(HTTPException) as ctx:
-                fazer_pergunta(dados)
+                fazer_pergunta(dados, usuario_atual=self._mock_usuario())
 
             self.assertEqual(ctx.exception.status_code, 502)
             self.assertIn("conexão", ctx.exception.detail.lower())
@@ -259,7 +267,7 @@ class TestFazerPerguntaRota(unittest.TestCase):
             mock_sessao.return_value.query.return_value.filter.return_value.first.return_value = doc
 
             with self.assertRaises(HTTPException) as ctx:
-                fazer_pergunta(dados)
+                fazer_pergunta(dados, usuario_atual=self._mock_usuario())
 
             self.assertEqual(ctx.exception.status_code, 502)
 
@@ -281,7 +289,7 @@ class TestFazerPerguntaRota(unittest.TestCase):
              patch("app.route.chat.requests.post", return_value=mock_resposta):
             mock_sessao.return_value.query.return_value.filter.return_value.first.return_value = doc
 
-            resultado = fazer_pergunta(dados)
+            resultado = fazer_pergunta(dados, usuario_atual=self._mock_usuario())
 
         self.assertEqual(resultado["resposta"], "O assunto é o teste.")
         self.assertEqual(resultado["documento"], "meu_documento.pdf")
@@ -307,7 +315,7 @@ class TestFazerPerguntaRota(unittest.TestCase):
              patch("app.route.chat.requests.post", return_value=mock_resposta) as mock_post:
             mock_sessao.return_value.query.return_value.filter.return_value.first.return_value = doc
 
-            resultado = fazer_pergunta(dados)
+            resultado = fazer_pergunta(dados, usuario_atual=self._mock_usuario())
 
         self.assertTrue(resultado["contexto_truncado"])
 
@@ -344,7 +352,7 @@ class TestFazerPerguntaRota(unittest.TestCase):
              patch("app.route.chat.requests.post", return_value=mock_resposta) as mock_post:
             mock_sessao.return_value.query.return_value.filter.return_value.first.return_value = doc
 
-            fazer_pergunta(dados)
+            fazer_pergunta(dados, usuario_atual=self._mock_usuario())
 
         payload_enviado = mock_post.call_args[1]["json"]
         self.assertEqual(payload_enviado["model"], modelo_configurado)
@@ -376,7 +384,7 @@ class TestFazerPerguntaRota(unittest.TestCase):
              patch("app.route.chat.requests.post", return_value=mock_resposta) as mock_post:
             mock_sessao.return_value.query.return_value.filter.return_value.first.return_value = doc
 
-            fazer_pergunta(dados)
+            fazer_pergunta(dados, usuario_atual=self._mock_usuario())
 
         payload_enviado = mock_post.call_args[1]["json"]
         self.assertEqual(payload_enviado["model"], "openai/gpt-oss-20b")
@@ -399,10 +407,27 @@ class TestFazerPerguntaRota(unittest.TestCase):
              patch("app.route.chat.requests.post", return_value=mock_resposta) as mock_post:
             mock_sessao.return_value.query.return_value.filter.return_value.first.return_value = doc
 
-            fazer_pergunta(dados)
+            fazer_pergunta(dados, usuario_atual=self._mock_usuario())
 
         kwargs_chamada = mock_post.call_args[1]
         self.assertEqual(kwargs_chamada.get("timeout"), TIMEOUT_REQUISICAO)
+
+    def test_25_bloqueio_documento_de_outro_usuario_retorna_403(self):
+        """Deve retornar 403 quando o usuário tenta consultar documento de outro proprietário."""
+        from app.route.chat import fazer_pergunta, PerguntaChat
+        from fastapi import HTTPException
+
+        dados = PerguntaChat(documento_id=1, pergunta="Teste")
+        doc = self._mock_documento(usuario_id=99)
+
+        with patch("app.route.chat.os.getenv", return_value="chave_fake"), \
+             patch("app.route.chat.SessionLocal") as mock_sessao:
+            mock_sessao.return_value.query.return_value.filter.return_value.first.return_value = doc
+
+            with self.assertRaises(HTTPException) as ctx:
+                fazer_pergunta(dados, usuario_atual=self._mock_usuario(id=1))
+
+            self.assertEqual(ctx.exception.status_code, 403)
 
 
 if __name__ == "__main__":

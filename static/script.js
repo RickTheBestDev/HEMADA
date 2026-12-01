@@ -19,6 +19,7 @@ const CATEGORIAS_SCHEMA = [
 
 // Estado Global da Aplicação
 const appEstado = {
+  usuarioAtual: null,
   paginaAtiva: "dashboard",
   arquivoSelecionado: null,
   emProcessamentoUpload: false,
@@ -33,9 +34,10 @@ const appEstado = {
 };
 
 // ══════════════════════════════════════════════════════════════
-// 2. INICIALIZAÇÃO DA APLICAÇÃO E ÍCONES
+// 2. INICIALIZAÇÃO DA APLICAÇÃO, AUTENTICAÇÃO E ÍCONES
 // ══════════════════════════════════════════════════════════════
 document.addEventListener("DOMContentLoaded", () => {
+  configurarAutenticacao();
   configurarNavegacaoSPA();
   configurarUpload();
   configurarHistorico();
@@ -45,12 +47,237 @@ document.addEventListener("DOMContentLoaded", () => {
   // Renderiza ícones iniciais do HTML
   atualizarIconesLucide();
 
-  // Define a tela inicial com base no hash ou padrão
+  // Verifica se há sessão persistente ativa no cookie HttpOnly
+  verificarSessaoInicial();
+});
+
+function configurarAutenticacao() {
+  const tabLogin = document.getElementById("tabLogin");
+  const tabCadastro = document.getElementById("tabCadastro");
+  const formLogin = document.getElementById("formLogin");
+  const formCadastro = document.getElementById("formCadastro");
+  const btnLogout = document.getElementById("btnLogout");
+
+  tabLogin?.addEventListener("click", () => alternarAbaAuth("login"));
+  tabCadastro?.addEventListener("click", () => alternarAbaAuth("cadastro"));
+
+  // Alternância de visibilidade de senha
+  document.querySelectorAll(".btn-toggle-senha").forEach(btn => {
+    btn.addEventListener("click", () => {
+      const input = document.getElementById(btn.dataset.alvo);
+      if (!input) return;
+      const mostrando = input.type === "text";
+      input.type = mostrando ? "password" : "text";
+      btn.innerHTML = `<i data-lucide="${mostrando ? "eye" : "eye-off"}"></i>`;
+      atualizarIconesLucide();
+    });
+  });
+
+  formLogin?.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    await executarLogin();
+  });
+
+  formCadastro?.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    await executarCadastro();
+  });
+
+  btnLogout?.addEventListener("click", executarLogout);
+}
+
+function alternarAbaAuth(aba, manterAlerta = false) {
+  const tabLogin = document.getElementById("tabLogin");
+  const tabCadastro = document.getElementById("tabCadastro");
+  const formLogin = document.getElementById("formLogin");
+  const formCadastro = document.getElementById("formCadastro");
+
+  const ehLogin = aba === "login";
+  tabLogin?.classList.toggle("ativo", ehLogin);
+  tabCadastro?.classList.toggle("ativo", !ehLogin);
+  tabLogin?.setAttribute("aria-selected", String(ehLogin));
+  tabCadastro?.setAttribute("aria-selected", String(!ehLogin));
+
+  formLogin?.classList.toggle("oculto", !ehLogin);
+  formCadastro?.classList.toggle("oculto", ehLogin);
+
+  if (!manterAlerta) {
+    ocultarElemento("authMsgStatus");
+  }
+  atualizarIconesLucide();
+}
+
+async function verificarSessaoInicial() {
+  try {
+    const res = await fetch("/auth/me", { credentials: "same-origin" });
+    if (!res.ok) {
+      exibirTelaAuth();
+      return;
+    }
+    const dados = await res.json();
+    entrarNoSistema(dados.usuario);
+  } catch (e) {
+    exibirTelaAuth();
+  }
+}
+
+function entrarNoSistema(usuario) {
+  appEstado.usuarioAtual = usuario;
+  document.getElementById("usuarioLogadoNome").textContent = usuario?.nome || "Usuário";
+  document.getElementById("usuarioLogadoEmail").textContent = usuario?.email || "";
+
+  document.getElementById("telaAuth")?.classList.add("oculto");
+  document.getElementById("menuLateral")?.classList.remove("oculto");
+  document.getElementById("btnMenuMobile")?.classList.remove("oculto");
+  document.getElementById("conteudoPrincipal")?.classList.remove("oculto");
+
   const hashAtual = window.location.hash.replace("#", "");
   const paginasValidas = ["dashboard", "upload", "historico", "chat"];
   const paginaInicial = paginasValidas.includes(hashAtual) ? hashAtual : "dashboard";
   navegarPara(paginaInicial);
-});
+}
+
+function exibirTelaAuth(mensagemAviso = "") {
+  appEstado.usuarioAtual = null;
+  appEstado.cacheDocumentos = [];
+  appEstado.ultimoResultadoAnalise = null;
+  appEstado.documentoAtivoId = null;
+  appEstado.documentoAtivoNome = null;
+
+  limparArquivoUpload();
+  ocultarElemento("secaoResultado");
+  const chatMensagens = document.getElementById("chatMensagens");
+  if (chatMensagens) {
+    chatMensagens.innerHTML = `
+      <div class="chat-estado-vazio" id="chatEstadoVazio">
+        <div class="chat-vazio-icone-box">
+          <i data-lucide="message-square" class="chat-vazio-icone"></i>
+        </div>
+        <h3>Assistente Pronto para Responder</h3>
+        <p>Selecione um documento no campo acima e faça qualquer pergunta para obter esclarecimentos estritamente factuais baseados no texto do PDF.</p>
+      </div>`;
+  }
+
+  document.getElementById("menuLateral")?.classList.add("oculto");
+  document.getElementById("btnMenuMobile")?.classList.add("oculto");
+  document.getElementById("overlayMobile")?.classList.add("oculto");
+  document.getElementById("conteudoPrincipal")?.classList.add("oculto");
+  document.getElementById("telaAuth")?.classList.remove("oculto");
+
+  alternarAbaAuth("login", Boolean(mensagemAviso));
+  if (mensagemAviso) {
+    exibirAlerta("authMsgStatus", mensagemAviso, "erro");
+  }
+  atualizarIconesLucide();
+}
+
+async function executarLogin() {
+  const email = document.getElementById("loginEmail").value.trim();
+  const senha = document.getElementById("loginSenha").value;
+
+  if (!email || !email.includes("@")) {
+    exibirAlerta("authMsgStatus", "Informe um endereço de e-mail válido.", "erro");
+    return;
+  }
+  if (!senha) {
+    exibirAlerta("authMsgStatus", "Informe sua senha para continuar.", "erro");
+    return;
+  }
+
+  alternarSpinnerBotao("btnLoginSubmit", "spinnerLogin", "btnLoginTexto", true, "Entrando...");
+  ocultarElemento("authMsgStatus");
+
+  try {
+    const res = await fetch("/auth/login", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      credentials: "same-origin",
+      body: JSON.stringify({ email, senha }),
+    });
+    const dados = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      throw new Error(dados.detail || "Não foi possível realizar o login.");
+    }
+
+    document.getElementById("formLogin").reset();
+    history.replaceState(null, "", "#dashboard");
+    entrarNoSistema(dados.usuario);
+    exibirToast(`Bem-vindo, ${dados.usuario.nome}!`, "check");
+  } catch (erro) {
+    exibirAlerta("authMsgStatus", erro.message, "erro");
+  } finally {
+    alternarSpinnerBotao("btnLoginSubmit", "spinnerLogin", "btnLoginTexto", false, "Entrar no HEMADA");
+  }
+}
+
+async function executarCadastro() {
+  const nome = document.getElementById("cadastroNome").value.trim();
+  const email = document.getElementById("cadastroEmail").value.trim();
+  const senha = document.getElementById("cadastroSenha").value;
+  const confirmarSenha = document.getElementById("cadastroConfirmarSenha").value;
+
+  if (nome.length < 3) {
+    exibirAlerta("authMsgStatus", "Informe seu nome completo (mínimo de 3 caracteres).", "erro");
+    return;
+  }
+  if (!email || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) {
+    exibirAlerta("authMsgStatus", "Informe um endereço de e-mail válido.", "erro");
+    return;
+  }
+  if (senha.length < 6) {
+    exibirAlerta("authMsgStatus", "A senha deve conter pelo menos 6 caracteres.", "erro");
+    return;
+  }
+  if (senha !== confirmarSenha) {
+    exibirAlerta("authMsgStatus", "A senha e a confirmação de senha não conferem.", "erro");
+    return;
+  }
+
+  alternarSpinnerBotao("btnCadastroSubmit", "spinnerCadastro", "btnCadastroTexto", true, "Cadastrando...");
+  ocultarElemento("authMsgStatus");
+
+  try {
+    const res = await fetch("/auth/cadastro", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      credentials: "same-origin",
+      body: JSON.stringify({
+        nome,
+        email,
+        senha,
+        confirmar_senha: confirmarSenha,
+      }),
+    });
+    const dados = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      throw new Error(dados.detail || "Não foi possível concluir o cadastro.");
+    }
+
+    document.getElementById("formCadastro").reset();
+    alternarAbaAuth("login", true);
+    document.getElementById("loginEmail").value = email;
+    document.getElementById("loginSenha").value = "";
+    exibirAlerta("authMsgStatus", "Conta criada com sucesso! Faça login para acessar o sistema.", "sucesso");
+  } catch (erro) {
+    exibirAlerta("authMsgStatus", erro.message, "erro");
+  } finally {
+    alternarSpinnerBotao("btnCadastroSubmit", "spinnerCadastro", "btnCadastroTexto", false, "Criar Conta");
+  }
+}
+
+async function executarLogout() {
+  try {
+    await fetch("/auth/logout", {
+      method: "POST",
+      credentials: "same-origin",
+    });
+  } catch (e) {
+    console.warn("Logout:", e);
+  }
+  history.replaceState(null, "", "#login");
+  exibirTelaAuth();
+  exibirAlerta("authMsgStatus", "Sessão encerrada com segurança.", "info");
+}
 
 /** Executa a substituição dos elementos <i data-lucide="..."> por SVGs vetorizados */
 function atualizarIconesLucide() {
@@ -430,8 +657,15 @@ async function executarUploadDocumento() {
   try {
     const resposta = await fetch("/uploads/", {
       method: "POST",
+      credentials: "same-origin",
       body: formData,
     });
+
+    if (resposta.status === 401) {
+      finalizarStepperProgresso(false);
+      exibirTelaAuth("Sua sessão expirou. Faça login novamente para enviar documentos.");
+      return;
+    }
 
     const dados = await resposta.json();
 
@@ -446,8 +680,17 @@ async function executarUploadDocumento() {
     appEstado.documentoAtivoId = dados.documento_id;
     appEstado.documentoAtivoNome = dados.arquivo;
 
-    exibirAlerta("msgStatus", `Documento processado com êxito! ${dados.total_paginas} página(s) analisada(s) e persistida(s).`, "sucesso");
-    exibirToast("Análise documental concluída com sucesso!", "check");
+    if (dados.processamento_parcial) {
+      exibirAlerta(
+        "msgStatus",
+        dados.aviso || `Processamento parcial concluído (${dados.blocos_processados}/${dados.blocos_totais} blocos analisados e salvos).`,
+        "info"
+      );
+      exibirToast("Análise parcial concluída e preservada.", "alert-triangle");
+    } else {
+      exibirAlerta("msgStatus", `Documento processado com êxito! ${dados.total_paginas} página(s) analisada(s) e persistida(s).`, "sucesso");
+      exibirToast("Análise documental concluída com sucesso!", "check");
+    }
 
     // Renderiza o resultado na tela
     renderizarResultadoAnalise(dados);
@@ -663,18 +906,32 @@ function configurarHistorico() {
 
   // Botão Limpar Histórico
   btnLimpar.addEventListener("click", async () => {
-    if (!confirm("Tem certeza que deseja apagar todos os registros do histórico? Esta operação excluirá permanentemente os dados do SQLite.")) {
+    if (!confirm("Tem certeza que deseja apagar todos os seus documentos do histórico? Esta operação excluirá permanentemente seus registros do SQLite.")) {
       return;
     }
     try {
-      await apiRequisicao("/limpar-historico/");
+      await apiRequisicao("/limpar-historico/", { method: "DELETE" });
       appEstado.cacheDocumentos = [];
       exibirToast("Histórico apagado com sucesso!", "check");
       aplicarFiltrosEExibirHistorico();
     } catch (erro) {
-      alert(`Falha ao limpar histórico: ${erro.message}`);
+      exibirToast(`Falha ao limpar histórico: ${erro.message}`, "alert-circle");
     }
   });
+}
+
+async function excluirDocumentoHistorico(doc) {
+  if (!confirm(`Deseja excluir o documento "${doc.nome_arquivo}" do seu histórico?`)) {
+    return;
+  }
+  try {
+    await apiRequisicao(`/historico/${doc.id}`, { method: "DELETE" });
+    appEstado.cacheDocumentos = appEstado.cacheDocumentos.filter(d => d.id !== doc.id);
+    exibirToast("Documento excluído com sucesso!", "check");
+    aplicarFiltrosEExibirHistorico();
+  } catch (erro) {
+    exibirToast(`Falha ao excluir documento: ${erro.message}`, "alert-circle");
+  }
 }
 
 async function carregarHistorico() {
@@ -762,11 +1019,16 @@ function aplicarFiltrosEExibirHistorico() {
           <i data-lucide="message-square"></i>
           <span>Chat IA</span>
         </button>
+        <button class="btn-perigo-suave btn-pequeno btn-excluir-doc" title="Excluir documento">
+          <i data-lucide="trash-2"></i>
+          <span>Excluir</span>
+        </button>
       </div>
     `;
 
     item.querySelector(".btn-ver-doc").addEventListener("click", () => abrirModalDocumento(doc));
     item.querySelector(".btn-chat-doc").addEventListener("click", () => iniciarChatComDocumento(doc.id, doc.nome_arquivo));
+    item.querySelector(".btn-excluir-doc").addEventListener("click", () => excluirDocumentoHistorico(doc));
 
     container.appendChild(item);
   });
@@ -909,8 +1171,14 @@ async function executarEnvioMensagemChat() {
     const resposta = await fetch("/chat/", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
+      credentials: "same-origin",
       body: JSON.stringify({ documento_id: docId, pergunta: pergunta }),
     });
+
+    if (resposta.status === 401) {
+      exibirTelaAuth("Sua sessão expirou. Faça login novamente para usar o chat.");
+      return;
+    }
 
     const dados = await resposta.json();
 
@@ -1042,9 +1310,16 @@ function copiarConteudoModal() {
 // 9. UTILITÁRIOS, REQUISIÇÕES E TOASTS
 // ══════════════════════════════════════════════════════════════
 
-/** Wrapper de fetch GET com captura segura de erros */
-async function apiRequisicao(url) {
-  const res = await fetch(url);
+/** Wrapper de fetch com suporte a cookies HttpOnly e redirecionamento em 401 */
+async function apiRequisicao(url, opcoes = {}) {
+  const res = await fetch(url, {
+    credentials: "same-origin",
+    ...opcoes,
+  });
+  if (res.status === 401) {
+    exibirTelaAuth("Sua sessão expirou. Faça login novamente.");
+    throw new Error("Sessão não autenticada.");
+  }
   if (!res.ok) {
     const jsonErro = await res.json().catch(() => ({}));
     throw new Error(jsonErro.detail || `Erro HTTP ${res.status}`);

@@ -16,9 +16,156 @@
 <body>
 
   <!-- ══════════════════════════════════════════════════════
+       TELA DE AUTENTICAÇÃO (LOGIN E CADASTRO)
+  ══════════════════════════════════════════════════════ -->
+  <section class="auth-container" id="telaAuth">
+    <div class="auth-card-wrapper">
+      <!-- Painel Institucional -->
+      <div class="auth-painel-info">
+        <div class="auth-brand">
+          <div class="logo-emblema">
+            <i data-lucide="layers" class="logo-simbolo"></i>
+          </div>
+          <div class="logo-titulos">
+            <span class="logo-texto">HEMADA</span>
+            <span class="logo-subtexto">Inteligência Documental</span>
+          </div>
+        </div>
+
+        <div class="auth-apresentacao">
+          <h2 class="auth-headline">Análise estruturada de documentos PDF com segurança por usuário.</h2>
+          <p class="auth-descricao">
+            Extraia texto com PyMuPDF, estruture fatos em 8 categorias com IA e consulte seus arquivos em um repositório privado.
+          </p>
+        </div>
+
+        <ul class="auth-recursos">
+          <li>
+            <span class="auth-recurso-icone"><i data-lucide="file-text"></i></span>
+            <span>Extração e síntese factual em 8 categorias</span>
+          </li>
+          <li>
+            <span class="auth-recurso-icone"><i data-lucide="shield-check"></i></span>
+            <span>Histórico e chat isolados por conta autenticada</span>
+          </li>
+          <li>
+            <span class="auth-recurso-icone"><i data-lucide="message-square"></i></span>
+            <span>Assistente contextualizado sobre seus PDFs</span>
+          </li>
+        </ul>
+
+        <div class="auth-rodape-info">
+          <span>TCC Análise e Desenvolvimento de Sistemas · SENAI</span>
+        </div>
+      </div>
+
+      <!-- Painel de Formulários -->
+      <div class="auth-painel-form">
+        <div class="auth-tabs" role="tablist">
+          <button type="button" class="auth-tab ativo" id="tabLogin" role="tab" aria-selected="true">
+            <i data-lucide="log-in"></i>
+            <span>Entrar</span>
+          </button>
+          <button type="button" class="auth-tab" id="tabCadastro" role="tab" aria-selected="false">
+            <i data-lucide="user-plus"></i>
+            <span>Criar Conta</span>
+          </button>
+        </div>
+
+        <div id="authMsgStatus" class="alerta-box oculto"></div>
+
+        <!-- Formulário de Login -->
+        <form id="formLogin" class="auth-form" novalidate>
+          <div class="auth-form-cabecalho">
+            <h1 class="auth-titulo">Acessar plataforma</h1>
+            <p class="auth-subtitulo">Informe suas credenciais para abrir seu dashboard.</p>
+          </div>
+
+          <div class="auth-campo">
+            <label class="campo-label" for="loginEmail">E-mail</label>
+            <div class="input-com-icone">
+              <i data-lucide="mail" class="input-icone-esq"></i>
+              <input type="email" id="loginEmail" class="input-texto input-pad-esq" placeholder="seu.email@exemplo.com" autocomplete="email" required />
+            </div>
+          </div>
+
+          <div class="auth-campo">
+            <label class="campo-label" for="loginSenha">Senha</label>
+            <div class="input-com-icone">
+              <i data-lucide="lock" class="input-icone-esq"></i>
+              <input type="password" id="loginSenha" class="input-texto input-pad-esq input-pad-dir" placeholder="Digite sua senha" autocomplete="current-password" required />
+              <button type="button" class="btn-toggle-senha" data-alvo="loginSenha" aria-label="Mostrar ou ocultar senha">
+                <i data-lucide="eye"></i>
+              </button>
+            </div>
+          </div>
+
+          <button type="submit" class="btn-primario btn-grande" id="btnLoginSubmit">
+            <i data-lucide="log-in"></i>
+            <span id="btnLoginTexto">Entrar no HEMADA</span>
+            <span class="spinner oculto" id="spinnerLogin"></span>
+          </button>
+        </form>
+
+        <!-- Formulário de Cadastro -->
+        <form id="formCadastro" class="auth-form oculto" novalidate>
+          <div class="auth-form-cabecalho">
+            <h1 class="auth-titulo">Criar nova conta</h1>
+            <p class="auth-subtitulo">Cadastre-se para gerenciar seus próprios documentos.</p>
+          </div>
+
+          <div class="auth-campo">
+            <label class="campo-label" for="cadastroNome">Nome completo</label>
+            <div class="input-com-icone">
+              <i data-lucide="user" class="input-icone-esq"></i>
+              <input type="text" id="cadastroNome" class="input-texto input-pad-esq" placeholder="Seu nome completo" autocomplete="name" required />
+            </div>
+          </div>
+
+          <div class="auth-campo">
+            <label class="campo-label" for="cadastroEmail">E-mail</label>
+            <div class="input-com-icone">
+              <i data-lucide="mail" class="input-icone-esq"></i>
+              <input type="email" id="cadastroEmail" class="input-texto input-pad-esq" placeholder="seu.email@exemplo.com" autocomplete="email" required />
+            </div>
+          </div>
+
+          <div class="auth-campo">
+            <label class="campo-label" for="cadastroSenha">Senha</label>
+            <div class="input-com-icone">
+              <i data-lucide="lock" class="input-icone-esq"></i>
+              <input type="password" id="cadastroSenha" class="input-texto input-pad-esq input-pad-dir" placeholder="Mínimo de 6 caracteres" autocomplete="new-password" required />
+              <button type="button" class="btn-toggle-senha" data-alvo="cadastroSenha" aria-label="Mostrar ou ocultar senha">
+                <i data-lucide="eye"></i>
+              </button>
+            </div>
+          </div>
+
+          <div class="auth-campo">
+            <label class="campo-label" for="cadastroConfirmarSenha">Confirmar senha</label>
+            <div class="input-com-icone">
+              <i data-lucide="lock" class="input-icone-esq"></i>
+              <input type="password" id="cadastroConfirmarSenha" class="input-texto input-pad-esq input-pad-dir" placeholder="Repita a senha" autocomplete="new-password" required />
+              <button type="button" class="btn-toggle-senha" data-alvo="cadastroConfirmarSenha" aria-label="Mostrar ou ocultar confirmação de senha">
+                <i data-lucide="eye"></i>
+              </button>
+            </div>
+          </div>
+
+          <button type="submit" class="btn-primario btn-grande" id="btnCadastroSubmit">
+            <i data-lucide="user-plus"></i>
+            <span id="btnCadastroTexto">Criar Conta</span>
+            <span class="spinner oculto" id="spinnerCadastro"></span>
+          </button>
+        </form>
+      </div>
+    </div>
+  </section>
+
+  <!-- ══════════════════════════════════════════════════════
        MENU LATERAL (SIDEBAR)
   ══════════════════════════════════════════════════════ -->
-  <aside class="menu-lateral" id="menuLateral">
+  <aside class="menu-lateral oculto" id="menuLateral">
     <div class="menu-logo">
       <div class="logo-emblema">
         <i data-lucide="layers" class="logo-simbolo"></i>
@@ -59,6 +206,20 @@
       <p class="status-desc">FastAPI · Groq API</p>
     </div>
 
+    <!-- Usuário autenticado e Logout -->
+    <div class="menu-usuario-card" id="menuUsuarioCard">
+      <div class="usuario-avatar-mini">
+        <i data-lucide="user"></i>
+      </div>
+      <div class="usuario-dados-mini">
+        <span class="usuario-nome-mini" id="usuarioLogadoNome">—</span>
+        <span class="usuario-email-mini" id="usuarioLogadoEmail">—</span>
+      </div>
+      <button type="button" class="btn-logout-sidebar" id="btnLogout" title="Sair da conta" aria-label="Sair da conta">
+        <i data-lucide="log-out"></i>
+      </button>
+    </div>
+
     <div class="menu-rodape">
       <div class="rodape-info">
         <span class="rodape-projeto">TCC ADS · SENAI</span>
@@ -68,7 +229,7 @@
   </aside>
 
   <!-- Botão mobile para abrir/fechar menu -->
-  <button class="btn-menu-mobile" id="btnMenuMobile" aria-label="Alternar menu de navegação">
+  <button class="btn-menu-mobile oculto" id="btnMenuMobile" aria-label="Alternar menu de navegação">
     <i data-lucide="menu" class="icone-menu"></i>
   </button>
   <div class="overlay-mobile oculto" id="overlayMobile"></div>
@@ -76,7 +237,7 @@
   <!-- ══════════════════════════════════════════════════════
        ÁREA PRINCIPAL DE CONTEÚDO
   ══════════════════════════════════════════════════════ -->
-  <main class="conteudo-principal">
+  <main class="conteudo-principal oculto" id="conteudoPrincipal">
 
     <!-- Topbar com Título dinâmico e status -->
     <header class="barra-superior">
