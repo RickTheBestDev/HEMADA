@@ -2,22 +2,24 @@
 // HEMADA — script.js
 // Lógica Completa do Front-End (SPA)
 // Módulos: Dashboard, Upload & Análise, Histórico, Chat IA, Modais
+// Ícones: Lucide Icons (Renderização Vetorial SVG Consistente)
 // ═══════════════════════════════════════════════════════════════
 
 // ── 1. DEFINIÇÃO DAS 8 CATEGORIAS DOCUMENTAIS ──
 const CATEGORIAS_SCHEMA = [
-  { chave: "resumo_geral", titulo: "Resumo Geral", icone: "📋", classe: "cat-resumo", tipo: "texto", larga: true },
-  { chave: "assunto_principal", titulo: "Assunto Principal", icone: "📌", classe: "cat-assunto", tipo: "texto", larga: true },
-  { chave: "informacoes_importantes", titulo: "Informações Importantes", icone: "⭐", classe: "cat-informacoes", tipo: "lista" },
-  { chave: "datas_identificadas", titulo: "Datas e Prazos", icone: "📅", classe: "cat-datas", tipo: "lista" },
-  { chave: "valores_monetarios", titulo: "Valores Monetários", icone: "💰", classe: "cat-valores", tipo: "lista" },
-  { chave: "pessoas_e_empresas", titulo: "Pessoas e Empresas", icone: "👥", classe: "cat-pessoas", tipo: "lista" },
-  { chave: "pendencias", titulo: "Pendências Identificadas", icone: "⚠️", classe: "cat-pendencias", tipo: "lista" },
-  { chave: "pontos_de_atencao", titulo: "Pontos de Atenção", icone: "🔍", classe: "cat-atencao", tipo: "lista" },
+  { chave: "resumo_geral", titulo: "Resumo Geral", icone: "file-text", classe: "cat-resumo", tipo: "texto", larga: true },
+  { chave: "assunto_principal", titulo: "Assunto Principal", icone: "bookmark", classe: "cat-assunto", tipo: "texto", larga: true },
+  { chave: "informacoes_importantes", titulo: "Informações Importantes", icone: "info", classe: "cat-informacoes", tipo: "lista" },
+  { chave: "datas_identificadas", titulo: "Datas e Prazos", icone: "calendar", classe: "cat-datas", tipo: "lista" },
+  { chave: "valores_monetarios", titulo: "Valores Monetários", icone: "dollar-sign", classe: "cat-valores", tipo: "lista" },
+  { chave: "pessoas_e_empresas", titulo: "Pessoas e Empresas", icone: "users", classe: "cat-pessoas", tipo: "lista" },
+  { chave: "pendencias", titulo: "Pendências Identificadas", icone: "alert-circle", classe: "cat-pendencias", tipo: "lista" },
+  { chave: "pontos_de_atencao", titulo: "Pontos de Atenção", icone: "alert-triangle", classe: "cat-atencao", tipo: "lista" },
 ];
 
 // Estado Global da Aplicação
 const appEstado = {
+  usuarioAtual: null,
   paginaAtiva: "dashboard",
   arquivoSelecionado: null,
   emProcessamentoUpload: false,
@@ -32,21 +34,266 @@ const appEstado = {
 };
 
 // ══════════════════════════════════════════════════════════════
-// 2. INICIALIZAÇÃO DA APLICAÇÃO
+// 2. INICIALIZAÇÃO DA APLICAÇÃO, AUTENTICAÇÃO E ÍCONES
 // ══════════════════════════════════════════════════════════════
 document.addEventListener("DOMContentLoaded", () => {
+  configurarAutenticacao();
   configurarNavegacaoSPA();
   configurarUpload();
   configurarHistorico();
   configurarChat();
   configurarModal();
 
-  // Define a tela inicial com base no hash ou padrão
+  // Renderiza ícones iniciais do HTML
+  atualizarIconesLucide();
+
+  // Verifica se há sessão persistente ativa no cookie HttpOnly
+  verificarSessaoInicial();
+});
+
+function configurarAutenticacao() {
+  const tabLogin = document.getElementById("tabLogin");
+  const tabCadastro = document.getElementById("tabCadastro");
+  const formLogin = document.getElementById("formLogin");
+  const formCadastro = document.getElementById("formCadastro");
+  const btnLogout = document.getElementById("btnLogout");
+
+  tabLogin?.addEventListener("click", () => alternarAbaAuth("login"));
+  tabCadastro?.addEventListener("click", () => alternarAbaAuth("cadastro"));
+
+  // Alternância de visibilidade de senha
+  document.querySelectorAll(".btn-toggle-senha").forEach(btn => {
+    btn.addEventListener("click", () => {
+      const input = document.getElementById(btn.dataset.alvo);
+      if (!input) return;
+      const mostrando = input.type === "text";
+      input.type = mostrando ? "password" : "text";
+      btn.innerHTML = `<i data-lucide="${mostrando ? "eye" : "eye-off"}"></i>`;
+      atualizarIconesLucide();
+    });
+  });
+
+  formLogin?.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    await executarLogin();
+  });
+
+  formCadastro?.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    await executarCadastro();
+  });
+
+  btnLogout?.addEventListener("click", executarLogout);
+}
+
+function alternarAbaAuth(aba, manterAlerta = false) {
+  const tabLogin = document.getElementById("tabLogin");
+  const tabCadastro = document.getElementById("tabCadastro");
+  const formLogin = document.getElementById("formLogin");
+  const formCadastro = document.getElementById("formCadastro");
+
+  const ehLogin = aba === "login";
+  tabLogin?.classList.toggle("ativo", ehLogin);
+  tabCadastro?.classList.toggle("ativo", !ehLogin);
+  tabLogin?.setAttribute("aria-selected", String(ehLogin));
+  tabCadastro?.setAttribute("aria-selected", String(!ehLogin));
+
+  formLogin?.classList.toggle("oculto", !ehLogin);
+  formCadastro?.classList.toggle("oculto", ehLogin);
+
+  if (!manterAlerta) {
+    ocultarElemento("authMsgStatus");
+  }
+  atualizarIconesLucide();
+}
+
+async function verificarSessaoInicial() {
+  try {
+    const res = await fetch("/auth/me", { credentials: "same-origin" });
+    if (!res.ok) {
+      exibirTelaAuth();
+      return;
+    }
+    const dados = await res.json();
+    entrarNoSistema(dados.usuario);
+  } catch (e) {
+    exibirTelaAuth();
+  }
+}
+
+function entrarNoSistema(usuario) {
+  appEstado.usuarioAtual = usuario;
+  document.getElementById("usuarioLogadoNome").textContent = usuario?.nome || "Usuário";
+  document.getElementById("usuarioLogadoEmail").textContent = usuario?.email || "";
+
+  document.getElementById("telaAuth")?.classList.add("oculto");
+  document.getElementById("menuLateral")?.classList.remove("oculto");
+  document.getElementById("btnMenuMobile")?.classList.remove("oculto");
+  document.getElementById("conteudoPrincipal")?.classList.remove("oculto");
+
   const hashAtual = window.location.hash.replace("#", "");
   const paginasValidas = ["dashboard", "upload", "historico", "chat"];
   const paginaInicial = paginasValidas.includes(hashAtual) ? hashAtual : "dashboard";
   navegarPara(paginaInicial);
-});
+}
+
+function exibirTelaAuth(mensagemAviso = "") {
+  appEstado.usuarioAtual = null;
+  appEstado.cacheDocumentos = [];
+  appEstado.ultimoResultadoAnalise = null;
+  appEstado.documentoAtivoId = null;
+  appEstado.documentoAtivoNome = null;
+
+  limparArquivoUpload();
+  ocultarElemento("secaoResultado");
+  const chatMensagens = document.getElementById("chatMensagens");
+  if (chatMensagens) {
+    chatMensagens.innerHTML = `
+      <div class="chat-estado-vazio" id="chatEstadoVazio">
+        <div class="chat-vazio-icone-box">
+          <i data-lucide="message-square" class="chat-vazio-icone"></i>
+        </div>
+        <h3>Assistente Pronto para Responder</h3>
+        <p>Selecione um documento no campo acima e faça qualquer pergunta para obter esclarecimentos estritamente factuais baseados no texto do PDF.</p>
+      </div>`;
+  }
+
+  document.getElementById("menuLateral")?.classList.add("oculto");
+  document.getElementById("btnMenuMobile")?.classList.add("oculto");
+  document.getElementById("overlayMobile")?.classList.add("oculto");
+  document.getElementById("conteudoPrincipal")?.classList.add("oculto");
+  document.getElementById("telaAuth")?.classList.remove("oculto");
+
+  alternarAbaAuth("login", Boolean(mensagemAviso));
+  if (mensagemAviso) {
+    exibirAlerta("authMsgStatus", mensagemAviso, "erro");
+  }
+  atualizarIconesLucide();
+}
+
+async function executarLogin() {
+  const email = document.getElementById("loginEmail").value.trim();
+  const senha = document.getElementById("loginSenha").value;
+
+  if (!email || !email.includes("@")) {
+    exibirAlerta("authMsgStatus", "Informe um endereço de e-mail válido.", "erro");
+    return;
+  }
+  if (!senha) {
+    exibirAlerta("authMsgStatus", "Informe sua senha para continuar.", "erro");
+    return;
+  }
+
+  alternarSpinnerBotao("btnLoginSubmit", "spinnerLogin", "btnLoginTexto", true, "Entrando...");
+  ocultarElemento("authMsgStatus");
+
+  try {
+    const res = await fetch("/auth/login", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      credentials: "same-origin",
+      body: JSON.stringify({ email, senha }),
+    });
+    const dados = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      throw new Error(dados.detail || "Não foi possível realizar o login.");
+    }
+
+    document.getElementById("formLogin").reset();
+    history.replaceState(null, "", "#dashboard");
+    entrarNoSistema(dados.usuario);
+    exibirToast(`Bem-vindo, ${dados.usuario.nome}!`, "check");
+  } catch (erro) {
+    exibirAlerta("authMsgStatus", erro.message, "erro");
+  } finally {
+    alternarSpinnerBotao("btnLoginSubmit", "spinnerLogin", "btnLoginTexto", false, "Entrar no HEMADA");
+  }
+}
+
+async function executarCadastro() {
+  const nome = document.getElementById("cadastroNome").value.trim();
+  const email = document.getElementById("cadastroEmail").value.trim();
+  const senha = document.getElementById("cadastroSenha").value;
+  const confirmarSenha = document.getElementById("cadastroConfirmarSenha").value;
+
+  if (nome.length < 3) {
+    exibirAlerta("authMsgStatus", "Informe seu nome completo (mínimo de 3 caracteres).", "erro");
+    return;
+  }
+  if (!email || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) {
+    exibirAlerta("authMsgStatus", "Informe um endereço de e-mail válido.", "erro");
+    return;
+  }
+  if (senha.length < 6) {
+    exibirAlerta("authMsgStatus", "A senha deve conter pelo menos 6 caracteres.", "erro");
+    return;
+  }
+  if (senha !== confirmarSenha) {
+    exibirAlerta("authMsgStatus", "A senha e a confirmação de senha não conferem.", "erro");
+    return;
+  }
+
+  alternarSpinnerBotao("btnCadastroSubmit", "spinnerCadastro", "btnCadastroTexto", true, "Cadastrando...");
+  ocultarElemento("authMsgStatus");
+
+  try {
+    const res = await fetch("/auth/cadastro", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      credentials: "same-origin",
+      body: JSON.stringify({
+        nome,
+        email,
+        senha,
+        confirmar_senha: confirmarSenha,
+      }),
+    });
+    const dados = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      throw new Error(dados.detail || "Não foi possível concluir o cadastro.");
+    }
+
+    document.getElementById("formCadastro").reset();
+    alternarAbaAuth("login", true);
+    document.getElementById("loginEmail").value = email;
+    document.getElementById("loginSenha").value = "";
+    exibirAlerta("authMsgStatus", "Conta criada com sucesso! Faça login para acessar o sistema.", "sucesso");
+  } catch (erro) {
+    exibirAlerta("authMsgStatus", erro.message, "erro");
+  } finally {
+    alternarSpinnerBotao("btnCadastroSubmit", "spinnerCadastro", "btnCadastroTexto", false, "Criar Conta");
+  }
+}
+
+async function executarLogout() {
+  try {
+    await fetch("/auth/logout", {
+      method: "POST",
+      credentials: "same-origin",
+    });
+  } catch (e) {
+    console.warn("Logout:", e);
+  }
+  history.replaceState(null, "", "#login");
+  exibirTelaAuth();
+  exibirAlerta("authMsgStatus", "Sessão encerrada com segurança.", "info");
+}
+
+/** Executa a substituição dos elementos <i data-lucide="..."> por SVGs vetorizados */
+function atualizarIconesLucide() {
+  if (window.lucide && typeof window.lucide.createIcons === "function") {
+    try {
+      window.lucide.createIcons({
+        attrs: {
+          class: ["lucide-icone"],
+          "stroke-width": 1.75
+        }
+      });
+    } catch (e) {
+      console.warn("Lucide Icons init:", e);
+    }
+  }
+}
 
 // ══════════════════════════════════════════════════════════════
 // 3. NAVEGAÇÃO SPA (ROUTING POR HASH)
@@ -140,6 +387,7 @@ function navegarPara(pagina, atualizarHash = true) {
     history.replaceState(null, "", `#${pagina}`);
   }
 
+  atualizarIconesLucide();
   window.scrollTo({ top: 0, behavior: "smooth" });
 }
 
@@ -178,11 +426,13 @@ async function carregarDashboard() {
   } catch (erro) {
     listaAtividade.innerHTML = `
       <div class="alerta-box alerta-erro">
-        ⚠️ Não foi possível carregar os dados do dashboard. Verifique se o servidor FastAPI está ativo.
+        <i data-lucide="alert-circle"></i>
+        <span>Não foi possível carregar os dados do dashboard. Verifique se o servidor backend está ativo.</span>
       </div>`;
     elTotalDocs.textContent = "—";
     elTotalPags.textContent = "—";
     elMediaPags.textContent = "—";
+    atualizarIconesLucide();
   }
 }
 
@@ -220,12 +470,14 @@ function renderizarAtividadesRecentes(docs) {
   if (docs.length === 0) {
     listaAtividade.innerHTML = `
       <div class="estado-vazio">
-        <span class="estado-vazio-icone">📂</span>
+        <span class="estado-vazio-icone"><i data-lucide="inbox"></i></span>
         <p>Nenhum documento processado até o momento.</p>
         <button class="btn-primario" style="margin-top:12px;" onclick="navegarPara('upload')">
-          ⚡ Analisar Primeiro Documento
+          <i data-lucide="file-up"></i>
+          <span>Analisar Primeiro Documento</span>
         </button>
       </div>`;
+    atualizarIconesLucide();
     return;
   }
 
@@ -241,7 +493,9 @@ function renderizarAtividadesRecentes(docs) {
 
     item.innerHTML = `
       <div class="ativ-esquerda">
-        <div class="ativ-icone-badge">PDF</div>
+        <div class="ativ-icone-badge">
+          <i data-lucide="file-text"></i>
+        </div>
         <div class="ativ-textos">
           <div class="ativ-nome" title="${escaparHtml(doc.nome_arquivo)}">${escaparHtml(doc.nome_arquivo)}</div>
           <div class="ativ-meta">
@@ -250,8 +504,14 @@ function renderizarAtividadesRecentes(docs) {
         </div>
       </div>
       <div class="ativ-acoes">
-        <button class="btn-secundario btn-pequeno btn-ver-ativ">Ver Análise</button>
-        <button class="btn-secundario btn-pequeno btn-chat-ativ">💬 Chat</button>
+        <button class="btn-secundario btn-pequeno btn-ver-ativ">
+          <i data-lucide="eye"></i>
+          <span>Ver Análise</span>
+        </button>
+        <button class="btn-secundario btn-pequeno btn-chat-ativ">
+          <i data-lucide="message-square"></i>
+          <span>Chat</span>
+        </button>
       </div>
     `;
 
@@ -260,6 +520,8 @@ function renderizarAtividadesRecentes(docs) {
 
     listaAtividade.appendChild(item);
   });
+
+  atualizarIconesLucide();
 }
 
 function extrairPreviaAssunto(respostaIa) {
@@ -358,6 +620,7 @@ function processarSelecaoArquivo(arquivo) {
   // Limpa alertas e fecha resultados anteriores
   ocultarElemento("msgStatus");
   ocultarElemento("secaoResultado");
+  atualizarIconesLucide();
 }
 
 function limparArquivoUpload() {
@@ -394,8 +657,15 @@ async function executarUploadDocumento() {
   try {
     const resposta = await fetch("/uploads/", {
       method: "POST",
+      credentials: "same-origin",
       body: formData,
     });
+
+    if (resposta.status === 401) {
+      finalizarStepperProgresso(false);
+      exibirTelaAuth("Sua sessão expirou. Faça login novamente para enviar documentos.");
+      return;
+    }
 
     const dados = await resposta.json();
 
@@ -410,8 +680,17 @@ async function executarUploadDocumento() {
     appEstado.documentoAtivoId = dados.documento_id;
     appEstado.documentoAtivoNome = dados.arquivo;
 
-    exibirAlerta("msgStatus", `Documento processado com êxito! ${dados.total_paginas} página(s) analisada(s) e persistida(s).`, "sucesso");
-    exibirToast("Análise documental concluída com sucesso!", "✓");
+    if (dados.processamento_parcial) {
+      exibirAlerta(
+        "msgStatus",
+        dados.aviso || `Processamento parcial concluído (${dados.blocos_processados}/${dados.blocos_totais} blocos analisados e salvos).`,
+        "info"
+      );
+      exibirToast("Análise parcial concluída e preservada.", "alert-triangle");
+    } else {
+      exibirAlerta("msgStatus", `Documento processado com êxito! ${dados.total_paginas} página(s) analisada(s) e persistida(s).`, "sucesso");
+      exibirToast("Análise documental concluída com sucesso!", "check");
+    }
 
     // Renderiza o resultado na tela
     renderizarResultadoAnalise(dados);
@@ -493,6 +772,7 @@ function renderizarResultadoAnalise(dados) {
 
   const secaoResultado = document.getElementById("secaoResultado");
   secaoResultado.classList.remove("oculto");
+  atualizarIconesLucide();
   secaoResultado.scrollIntoView({ behavior: "smooth", block: "start" });
 }
 
@@ -512,7 +792,7 @@ function montarCardCategoria(cat, valor) {
 
   cabecalho.innerHTML = `
     <div class="cat-titulo-wrapper">
-      <span class="cat-icone">${cat.icone}</span>
+      <span class="cat-icone"><i data-lucide="${cat.icone}"></i></span>
       <h3 class="cat-titulo">${cat.titulo}</h3>
     </div>
     ${contagemItens}
@@ -593,7 +873,7 @@ function exportarRelatorioTxt() {
   a.download = `Relatorio_HEMADA_${dados.arquivo.replace(/\.[^/.]+$/, "")}.txt`;
   a.click();
   URL.revokeObjectURL(url);
-  exibirToast("Download do relatório iniciado!", "⬇");
+  exibirToast("Download do relatório iniciado!", "download");
 }
 
 function abrirChatDocumento() {
@@ -626,18 +906,32 @@ function configurarHistorico() {
 
   // Botão Limpar Histórico
   btnLimpar.addEventListener("click", async () => {
-    if (!confirm("Tem certeza que deseja apagar todos os registros do histórico? Esta operação excluirá permanentemente os dados do SQLite.")) {
+    if (!confirm("Tem certeza que deseja apagar todos os seus documentos do histórico? Esta operação excluirá permanentemente seus registros do SQLite.")) {
       return;
     }
     try {
-      await apiRequisicao("/limpar-historico/");
+      await apiRequisicao("/limpar-historico/", { method: "DELETE" });
       appEstado.cacheDocumentos = [];
-      exibirToast("Histórico apagado com sucesso!", "✓");
+      exibirToast("Histórico apagado com sucesso!", "check");
       aplicarFiltrosEExibirHistorico();
     } catch (erro) {
-      alert(`Falha ao limpar histórico: ${erro.message}`);
+      exibirToast(`Falha ao limpar histórico: ${erro.message}`, "alert-circle");
     }
   });
+}
+
+async function excluirDocumentoHistorico(doc) {
+  if (!confirm(`Deseja excluir o documento "${doc.nome_arquivo}" do seu histórico?`)) {
+    return;
+  }
+  try {
+    await apiRequisicao(`/historico/${doc.id}`, { method: "DELETE" });
+    appEstado.cacheDocumentos = appEstado.cacheDocumentos.filter(d => d.id !== doc.id);
+    exibirToast("Documento excluído com sucesso!", "check");
+    aplicarFiltrosEExibirHistorico();
+  } catch (erro) {
+    exibirToast(`Falha ao excluir documento: ${erro.message}`, "alert-circle");
+  }
 }
 
 async function carregarHistorico() {
@@ -654,8 +948,10 @@ async function carregarHistorico() {
   } catch (erro) {
     container.innerHTML = `
       <div class="alerta-box alerta-erro">
-        ⚠️ Não foi possível carregar os documentos do histórico. Verifique a conexão com o servidor backend.
+        <i data-lucide="alert-circle"></i>
+        <span>Não foi possível carregar os documentos do histórico. Verifique a conexão com o servidor backend.</span>
       </div>`;
+    atualizarIconesLucide();
   }
 }
 
@@ -687,13 +983,15 @@ function aplicarFiltrosEExibirHistorico() {
       : "Nenhum documento persistido no SQLite ainda.";
     container.innerHTML = `
       <div class="estado-vazio">
-        <span class="estado-vazio-icone">📂</span>
+        <span class="estado-vazio-icone"><i data-lucide="folder-search"></i></span>
         <p>${msg}</p>
         ${!appEstado.termoBuscaHistorico ? `
         <button class="btn-primario" style="margin-top:12px;" onclick="navegarPara('upload')">
-          ⚡ Enviar Novo Documento
+          <i data-lucide="file-up"></i>
+          <span>Enviar Novo Documento</span>
         </button>` : ""}
       </div>`;
+    atualizarIconesLucide();
     return;
   }
 
@@ -713,16 +1011,29 @@ function aplicarFiltrosEExibirHistorico() {
         </div>
       </div>
       <div class="hist-col-acoes">
-        <button class="btn-secundario btn-pequeno btn-ver-doc">📋 Ver Análise</button>
-        <button class="btn-primario btn-pequeno btn-chat-doc">💬 Chat IA</button>
+        <button class="btn-secundario btn-pequeno btn-ver-doc">
+          <i data-lucide="eye"></i>
+          <span>Ver Análise</span>
+        </button>
+        <button class="btn-primario btn-pequeno btn-chat-doc">
+          <i data-lucide="message-square"></i>
+          <span>Chat IA</span>
+        </button>
+        <button class="btn-perigo-suave btn-pequeno btn-excluir-doc" title="Excluir documento">
+          <i data-lucide="trash-2"></i>
+          <span>Excluir</span>
+        </button>
       </div>
     `;
 
     item.querySelector(".btn-ver-doc").addEventListener("click", () => abrirModalDocumento(doc));
     item.querySelector(".btn-chat-doc").addEventListener("click", () => iniciarChatComDocumento(doc.id, doc.nome_arquivo));
+    item.querySelector(".btn-excluir-doc").addEventListener("click", () => excluirDocumentoHistorico(doc));
 
     container.appendChild(item);
   });
+
+  atualizarIconesLucide();
 }
 
 // ══════════════════════════════════════════════════════════════
@@ -828,7 +1139,7 @@ function usarSugestaoChat(textoPergunta) {
   const seletor = document.getElementById("seletorDocumentoChat");
 
   if (!seletor.value) {
-    exibirToast("Por favor, selecione um documento antes de fazer perguntas.", "⚠️");
+    exibirToast("Por favor, selecione um documento antes de fazer perguntas.", "alert-triangle");
     seletor.focus();
     return;
   }
@@ -860,8 +1171,14 @@ async function executarEnvioMensagemChat() {
     const resposta = await fetch("/chat/", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
+      credentials: "same-origin",
       body: JSON.stringify({ documento_id: docId, pergunta: pergunta }),
     });
+
+    if (resposta.status === 401) {
+      exibirTelaAuth("Sua sessão expirou. Faça login novamente para usar o chat.");
+      return;
+    }
 
     const dados = await resposta.json();
 
@@ -872,7 +1189,7 @@ async function executarEnvioMensagemChat() {
     adicionarBalaoMensagem("ia", dados.resposta || "Sem resposta retornada pela IA.", dados.contexto_truncado);
 
   } catch (erro) {
-    adicionarBalaoMensagem("ia", `⚠️ Falha ao obter resposta: ${erro.message}`);
+    adicionarBalaoMensagem("ia", `Falha ao obter resposta: ${erro.message}`);
   } finally {
     appEstado.emProcessamentoChat = false;
     alternarSpinnerBotao("btnChatEnviar", "spinnerChat", "btnChatTexto", false, "Enviar");
@@ -889,7 +1206,7 @@ function adicionarBalaoMensagem(autor, texto, contextoTruncado = false) {
 
   const avatar = document.createElement("div");
   avatar.className = "balao-avatar";
-  avatar.textContent = autor === "usuario" ? "👤" : "⬡";
+  avatar.innerHTML = autor === "usuario" ? '<i data-lucide="user"></i>' : '<i data-lucide="bot"></i>';
 
   const corpo = document.createElement("div");
   corpo.className = "balao-corpo";
@@ -909,7 +1226,7 @@ function adicionarBalaoMensagem(autor, texto, contextoTruncado = false) {
 
   meta.innerHTML = `
     <span>${hora} ${badgeTruncado}</span>
-    ${autor === "ia" ? `<button class="btn-copiar-balao" title="Copiar resposta">Copiar</button>` : ""}
+    ${autor === "ia" ? `<button class="btn-copiar-balao" title="Copiar resposta"><i data-lucide="copy"></i><span>Copiar</span></button>` : ""}
   `;
 
   if (autor === "ia") {
@@ -925,6 +1242,7 @@ function adicionarBalaoMensagem(autor, texto, contextoTruncado = false) {
   linha.appendChild(corpo);
 
   container.appendChild(linha);
+  atualizarIconesLucide();
   container.scrollTop = container.scrollHeight;
 }
 
@@ -973,6 +1291,7 @@ function abrirModalDocumento(doc) {
 
   document.getElementById("modalOverlay").classList.remove("oculto");
   document.body.style.overflow = "hidden";
+  atualizarIconesLucide();
 }
 
 function fecharModal() {
@@ -991,9 +1310,16 @@ function copiarConteudoModal() {
 // 9. UTILITÁRIOS, REQUISIÇÕES E TOASTS
 // ══════════════════════════════════════════════════════════════
 
-/** Wrapper de fetch GET com captura segura de erros */
-async function apiRequisicao(url) {
-  const res = await fetch(url);
+/** Wrapper de fetch com suporte a cookies HttpOnly e redirecionamento em 401 */
+async function apiRequisicao(url, opcoes = {}) {
+  const res = await fetch(url, {
+    credentials: "same-origin",
+    ...opcoes,
+  });
+  if (res.status === 401) {
+    exibirTelaAuth("Sua sessão expirou. Faça login novamente.");
+    throw new Error("Sessão não autenticada.");
+  }
   if (!res.ok) {
     const jsonErro = await res.json().catch(() => ({}));
     throw new Error(jsonErro.detail || `Erro HTTP ${res.status}`);
@@ -1005,9 +1331,12 @@ async function apiRequisicao(url) {
 function exibirAlerta(idElemento, texto, tipo) {
   const el = document.getElementById(idElemento);
   if (!el) return;
-  el.textContent = texto;
+
+  const iconeNome = tipo === "sucesso" ? "check" : (tipo === "erro" ? "alert-circle" : "info");
+  el.innerHTML = `<i data-lucide="${iconeNome}"></i><span>${escaparHtml(texto)}</span>`;
   el.className = `alerta-box alerta-${tipo}`;
   el.classList.remove("oculto");
+  atualizarIconesLucide();
 }
 
 function ocultarElemento(idElemento) {
@@ -1023,19 +1352,21 @@ function alternarSpinnerBotao(idBotao, idSpinner, idTexto, emProcessamento, text
   if (btn) btn.disabled = emProcessamento;
   if (spinner) spinner.classList.toggle("oculto", !emProcessamento);
   if (texto && textoAlternativo !== undefined) texto.textContent = textoAlternativo;
+  atualizarIconesLucide();
 }
 
-/** Notificação Toast Flutuante */
-function exibirToast(mensagem, icone = "✓") {
+/** Notificação Toast Flutuante com ícone Lucide */
+function exibirToast(mensagem, icone = "check") {
   const toast = document.getElementById("toastNotificacao");
   const elIcone = document.getElementById("toastIcone");
   const elMensagem = document.getElementById("toastMensagem");
 
   if (!toast) return;
 
-  elIcone.textContent = icone;
+  elIcone.innerHTML = `<i data-lucide="${icone}"></i>`;
   elMensagem.textContent = mensagem;
   toast.classList.remove("oculto");
+  atualizarIconesLucide();
 
   clearTimeout(toast.timerToast);
   toast.timerToast = setTimeout(() => {
@@ -1047,7 +1378,7 @@ function exibirToast(mensagem, icone = "✓") {
 function copiarParaClipboard(texto, mensagemSucesso = "Copiado!") {
   if (navigator.clipboard && navigator.clipboard.writeText) {
     navigator.clipboard.writeText(texto)
-      .then(() => exibirToast(mensagemSucesso, "📋"))
+      .then(() => exibirToast(mensagemSucesso, "copy"))
       .catch(() => fallbackCopiarClipboard(texto, mensagemSucesso));
   } else {
     fallbackCopiarClipboard(texto, mensagemSucesso);
@@ -1063,9 +1394,9 @@ function fallbackCopiarClipboard(texto, mensagemSucesso) {
   area.select();
   try {
     document.execCommand("copy");
-    exibirToast(mensagemSucesso, "📋");
+    exibirToast(mensagemSucesso, "copy");
   } catch (e) {
-    exibirToast("Não foi possível copiar automaticamente.", "⚠️");
+    exibirToast("Não foi possível copiar automaticamente.", "alert-triangle");
   }
   document.body.removeChild(area);
 }

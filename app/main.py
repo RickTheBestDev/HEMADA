@@ -3,8 +3,9 @@ from fastapi import FastAPI
 from fastapi.staticfiles import StaticFiles
 from dotenv import load_dotenv
 
-from app.database import Base, engine
+from app.database import garantir_migracoes_seguras
 from app.model.documento import Documento
+from app.route.auth import auth_router
 from app.route.upload import upload
 from app.route.historico import historico
 from app.route.chat import chat_router
@@ -12,8 +13,8 @@ from app.route.chat import chat_router
 # Carrega variáveis de ambiente do arquivo .env
 load_dotenv()
 
-# Garante que as tabelas sejam criadas no banco SQLite
-Base.metadata.create_all(bind=engine)
+# Garante que as tabelas e colunas existam no banco SQLite sem apagar dados antigos
+garantir_migracoes_seguras()
 
 app = FastAPI(
     title="HEMADA - Inteligência Documental",
@@ -27,6 +28,7 @@ def verificar_status():
     return {"status": "ok", "projeto": "HEMADA"}
 
 # Registra os roteadores da aplicação
+app.include_router(auth_router)
 app.include_router(upload)
 app.include_router(historico)
 app.include_router(chat_router)

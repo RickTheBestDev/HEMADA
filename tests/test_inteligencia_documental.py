@@ -19,6 +19,9 @@ from app.route.upload import (
     consolidar_listas,
     consolidar_analises_em_python,
     analisar_documento_com_ia,
+    analisar_documento_com_ia_detalhado,
+    extrair_objeto_json,
+    validar_e_normalizar_analise,
     formatar_analise_para_texto,
     TAMANHO_MAXIMO_BYTES,
     LIMITE_CARACTERES_PARTE,
@@ -397,6 +400,222 @@ class TestInteligenciaDocumental(unittest.TestCase):
         self.assertIn("👥 PESSOAS E EMPRESAS:", texto_formatado)
         self.assertIn("⚠️ PENDÊNCIAS:", texto_formatado)
         self.assertIn("🔍 PONTOS DE ATENÇÃO:", texto_formatado)
+
+    # 22. Linha contínua acima de 6.000 caracteres deve respeitar limite ao dividir em blocos
+    def test_22_divisao_linha_unica_muito_longa(self):
+        linha_continua = ("Clausula contratual extensa sem quebras de linha. " * 260).strip()
+        partes = dividir_texto_em_partes(linha_continua, tamanho_maximo=6000)
+        self.assertGreaterEqual(len(partes), 3)
+        for p in partes:
+            self.assertLessEqual(len(p), 6000)
+
+    # 23. JSON válido retornado dentro de bloco markdown deve ser extraído e validado
+    def test_23_extracao_e_validacao_json_markdown(self):
+        conteudo_com_markdown = """```json
+        {
+          "resumo_geral": "Resumo válido.",
+          "assunto_principal": "Contrato de TI",
+          "informacoes_importantes": ["Prazo 12 meses"],
+          "datas_identificadas": "10/10/2026",
+          "valores_monetarios": null,
+          "pessoas_e_empresas": ["HEMADA Ltda"],
+          "pendencias": [],
+          "pontos_de_atencao": ["Multa"]
+        }
+        ```"""
+        extraido = extrair_objeto_json(conteudo_com_markdown)
+        normalizado = validar_e_normalizar_analise(extraido)
+        for campo in CAMPOS_OBRIGATORIOS:
+            self.assertIn(campo, normalizado)
+        self.assertEqual(normalizado["datas_identificadas"], ["10/10/2026"])
+        self.assertEqual(normalizado["valores_monetarios"], [])
+
+    # 24. JSON inválido na 1ª tentativa aciona tentativa adicional controlada e recupera
+    @patch.dict(os.environ, {"API_KEY": "gsk_teste_segredo"})
+    @patch("requests.post")
+    def test_24_json_invalido_recuperado_com_tentativa_controlada(self, mock_post):
+        resp_invalida = MagicMock()
+        resp_invalida.status_code = 200
+        resp_invalida.json.return_value = {
+            "choices": [{"finish_reason": "stop", "message": {"content": "Texto solto sem JSON válido"}}]
+        }
+
+        resp_valida = MagicMock()
+        resp_valida.status_code = 200
+        resp_valida.json.return_value = {
+            "choices": [{
+                "finish_reason": "stop",
+                "message": {
+                    "content": json.dumps({
+                        "resumo_geral": "Recuperado na tentativa adicional.",
+                        "assunto_principal": "Recuperação JSON",
+                        "informacoes_importantes": ["Item 1"],
+                        "datas_identificadas": [],
+                        "valores_monetarios": [],
+                        "pessoas_e_empresas": [],
+                        "pendencias": [],
+                        "pontos_de_atencao": []
+                    })
+                }
+            }]
+        }
+
+        mock_post.side_effect = [resp_invalida, resp_valida]
+        resultado = analisar_documento_com_ia("Documento curto de teste.")
+        self.assertEqual(mock_post.call_count, 2)
+        self.assertEqual(resultado["resumo_geral"], "Recuperado na tentativa adicional.")
+        # Garante que na segunda chamada response_format foi removido
+        segundo_payload = mock_post.call_args_list[1][1]["json"]
+        self.assertNotIn("response_format", segundo_payload)
+
+    # 25. JSON persistentemente inválido não entra em loop infinito e retorna erro 502
+    @patch.dict(os.environ, {"API_KEY": "gsk_teste_segredo"})
+    @patch("requests.post")
+    def test_25_json_invalido_persistente_falha_sem_loop(self, mock_post):
+        resp_invalida = MagicMock()
+        resp_invalida.status_code = 200
+        resp_invalida.json.return_value = {
+            "choices": [{"finish_reason": "stop", "message": {"content": "{json quebrado"}}]
+        }
+        mock_post.return_value = resp_invalida
+
+        with self.assertRaises(HTTPException) as ctx:
+            analisar_documento_com_ia("Texto curto.")
+        self.assertEqual(ctx.exception.status_code, 502)
+        self.assertEqual(mock_post.call_count, 2)
+
+    # 26. Resposta incompleta da IA (finish_reason == "length") aciona recuperação controlada
+    @patch.dict(os.environ, {"API_KEY": "gsk_teste_segredo"})
+    @patch("requests.post")
+    def test_26_resposta_incompleta_finish_reason_length(self, mock_post):
+        resp_cortada = MagicMock()
+        resp_cortada.status_code = 200
+        resp_cortada.json.return_value = {
+            "choices": [{"finish_reason": "length", "message": {"content": '{"resumo_geral": "cortado'}}]
+        }
+        mock_post.return_value = resp_cortada
+
+        with self.assertRaises(HTTPException) as ctx:
+            analisar_documento_com_ia("Texto curto.")
+        self.assertEqual(ctx.exception.status_code, 502)
+        self.assertIn("incompleta", ctx.exception.detail.lower())
+        self.assertEqual(mock_post.call_count, 2)
+
+    # 27. Erro 400 da Groq (json_validate_failed) recupera via tentativa adicional controlada
+    @patch.dict(os.environ, {"API_KEY": "gsk_teste_segredo"})
+    @patch("requests.post")
+    def test_27_erro_400_groq_json_validate_failed_recupera(self, mock_post):
+        resp_400 = MagicMock()
+        resp_400.status_code = 400
+        resp_400.json.return_value = {
+            "error": {
+                "message": "Failed to validate JSON. Please adjust your prompt.",
+                "code": "json_validate_failed"
+            }
+        }
+        resp_200 = MagicMock()
+        resp_200.status_code = 200
+        resp_200.json.return_value = {
+            "choices": [{
+                "finish_reason": "stop",
+                "message": {
+                    "content": json.dumps({
+                        "resumo_geral": "Sucesso após erro 400.",
+                        "assunto_principal": "Contrato",
+                        "informacoes_importantes": [],
+                        "datas_identificadas": [],
+                        "valores_monetarios": [],
+                        "pessoas_e_empresas": [],
+                        "pendencias": [],
+                        "pontos_de_atencao": []
+                    })
+                }
+            }]
+        }
+        mock_post.side_effect = [resp_400, resp_200]
+
+        resultado = analisar_documento_com_ia("Texto curto.")
+        self.assertEqual(mock_post.call_count, 2)
+        self.assertEqual(resultado["resumo_geral"], "Sucesso após erro 400.")
+
+    # 28. Erro 400 persistente da Groq retorna status 400 sem vazar chave da API
+    @patch.dict(os.environ, {"API_KEY": "gsk_chave_secreta_123"})
+    @patch("requests.post")
+    def test_28_erro_400_persistente_nao_expoe_chave(self, mock_post):
+        resp_400 = MagicMock()
+        resp_400.status_code = 400
+        resp_400.json.return_value = {
+            "error": {
+                "message": "Failed to validate JSON. Please adjust your prompt. gsk_chave_secreta_123",
+                "code": "json_validate_failed"
+            }
+        }
+        mock_post.return_value = resp_400
+
+        with self.assertRaises(HTTPException) as ctx:
+            analisar_documento_com_ia("Texto curto.")
+        self.assertEqual(ctx.exception.status_code, 400)
+        self.assertNotIn("gsk_chave_secreta_123", ctx.exception.detail)
+
+    # 29. Timeout persistente da API da Groq retorna 504
+    @patch.dict(os.environ, {"API_KEY": "gsk_teste"})
+    @patch("time.sleep")
+    @patch("requests.post")
+    def test_29_timeout_api_retorna_504(self, mock_post, mock_sleep):
+        import requests as req_lib
+        mock_post.side_effect = req_lib.exceptions.Timeout("Tempo esgotado")
+
+        with self.assertRaises(HTTPException) as ctx:
+            analisar_documento_com_ia("Texto curto.")
+        self.assertEqual(ctx.exception.status_code, 504)
+        self.assertIn("tempo limite", ctx.exception.detail.lower())
+        self.assertEqual(mock_post.call_count, 3)
+
+    # 30. Documento grande preserva blocos já processados quando bloco posterior falha
+    @patch.dict(os.environ, {"API_KEY": "gsk_teste"})
+    @patch("app.route.upload.LIMITE_CARACTERES_PARTE", 40)
+    @patch("app.route.upload.PAUSA_ENTRE_PARTES_SEGUNDOS", 0.01)
+    @patch("time.sleep")
+    @patch("requests.post")
+    def test_30_preserva_blocos_processados_em_falha_parcial(self, mock_post, mock_sleep):
+        resp_bloco1 = MagicMock()
+        resp_bloco1.status_code = 200
+        resp_bloco1.json.return_value = {
+            "choices": [{
+                "finish_reason": "stop",
+                "message": {
+                    "content": json.dumps({
+                        "resumo_geral": "Bloco 1 analisado com sucesso.",
+                        "assunto_principal": "Contrato de Serviços",
+                        "informacoes_importantes": ["Cláusula 1"],
+                        "datas_identificadas": ["10/03/2026"],
+                        "valores_monetarios": ["R$ 2.500,00"],
+                        "pessoas_e_empresas": ["Empresa Alfa"],
+                        "pendencias": [],
+                        "pontos_de_atencao": []
+                    })
+                }
+            }]
+        }
+
+        resp_429 = MagicMock()
+        resp_429.status_code = 429
+        resp_429.headers = {"retry-after": "1"}
+        resp_429.json.return_value = {"error": {"message": "Rate limit"}}
+
+        # Bloco 1 passa; bloco 2 falha nas 3 tentativas 429
+        mock_post.side_effect = [resp_bloco1, resp_429, resp_429, resp_429]
+
+        texto_extenso = "Primeira secao do documento.\n\nSegunda secao com erro 429."
+        analise, meta = analisar_documento_com_ia_detalhado(texto_extenso)
+
+        self.assertTrue(meta["processamento_parcial"])
+        self.assertEqual(meta["blocos_processados"], 1)
+        self.assertEqual(meta["blocos_totais"], 2)
+        self.assertIn("Bloco 1 analisado com sucesso", analise["resumo_geral"])
+        self.assertIn("R$ 2.500,00", analise["valores_monetarios"])
+        for campo in CAMPOS_OBRIGATORIOS:
+            self.assertIn(campo, analise)
 
 
 if __name__ == "__main__":

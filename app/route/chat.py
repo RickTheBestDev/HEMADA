@@ -17,10 +17,11 @@ import os
 import re
 import time
 import requests
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Depends
 from pydantic import BaseModel
-from app.database import SessionLocal
+from app.database import SessionLocal, Usuario
 from app.model.documento import Documento
+from app.auth import obter_usuario_atual
 
 chat_router = APIRouter()
 
@@ -118,9 +119,9 @@ def tratar_erro_groq_chat(resposta: requests.Response) -> None:
 
 
 @chat_router.post("/chat/")
-def fazer_pergunta(dados: PerguntaChat):
+def fazer_pergunta(dados: PerguntaChat, usuario_atual: Usuario = Depends(obter_usuario_atual)):
     """
-    Recebe uma pergunta do usuário vinculada a um documento já analisado,
+    Recebe uma pergunta do usuário vinculada a um documento de sua propriedade,
     busca o texto no banco SQLite, envia o contexto à Groq e retorna a resposta.
     """
     # 1. Carrega a chave da API do ambiente
@@ -133,7 +134,7 @@ def fazer_pergunta(dados: PerguntaChat):
 
     modelo = os.getenv("GROQ_MODEL") or MODELO_PADRAO_CHAT
 
-    # 2. Busca o documento no banco de dados
+    # 2. Busca o documento no banco de dados e valida o proprietário
     banco = SessionLocal()
     try:
         documento = banco.query(Documento).filter(Documento.id == dados.documento_id).first()
@@ -144,6 +145,12 @@ def fazer_pergunta(dados: PerguntaChat):
         raise HTTPException(
             status_code=404,
             detail=f"Documento com ID {dados.documento_id} não encontrado no banco de dados."
+        )
+
+    if documento.usuario_id != usuario_atual.id:
+        raise HTTPException(
+            status_code=403,
+            detail="Você não tem permissão para consultar este documento no chat."
         )
 
     if not documento.texto_extraido:
